@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Agent Orchestrator</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f4f9;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        input {
+            width: 70%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+
+        button {
+            width: 25%;
+            padding: 10px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .card {
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 20px;
+            background: #fafafa;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            border: 1px solid #c3e6cb;
+        }
+
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            border: 1px solid #ffeeba;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .badge.pending {
+            background: #e2e3e5;
+            color: #383d41;
+        }
+
+        .badge.planning {
+            background: #cce5ff;
+            color: #004085;
+        }
+
+        .badge.writing {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+
+        .badge.reviewing {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .badge.completed {
+            background: #d4edda;
+            color: #155724;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        function App() {
+            const [prompt, setPrompt] = React.useState("");
+            const [taskId, setTaskId] = React.useState(null);
+            const [taskData, setTaskData] = React.useState(null);
+
+            React.useEffect(() => {
+                let interval;
+                const isActive = taskId && taskData?.status !== "COMPLETED" && taskData?.status !== "FAILED";
+
+                if (isActive) {
+                    interval = setInterval(async () => {
+                        try {
+                            const res = await fetch(`http://localhost:8000/task/${taskId}`);
+                            const data = await res.json();
+                            setTaskData(data);
+                        } catch (error) {
+                            console.error("error communicating with backend:", error);
+                        }
+                    }, 1500);
+                }
+                return () => clearInterval(interval);
+            }, [taskId, taskData?.status]);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                if (!prompt) return;
+
+                setTaskId(null);
+                setTaskData(null);
+
+                try {
+                    const res = await fetch("http://localhost:8000/task", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ prompt })
+                    });
+                    const data = await res.json();
+
+                    setTaskId(data.task_id);
+                    setTaskData({ status: data.status, subtasks: [], feedback: "", result: "", attempts: 0 });
+                } catch (error) {
+                    alert('Make sure your FastAPI server is running!');
+                    console.error(error);
+                }
+            };
+
+            const getBadgeClass = (status) => status ? `badge ${status.toLowerCase()}` : "badge";
+
+            return (
+                <div className="container">
+                    <h2>Multi-Agent Orchestrator</h2>
+                    <p style={{ color: '#666', marginTop: 0 }}>Enter a prompt and watch the agents collaborate in real-time.</p>
+
+                    <form onSubmit={handleSubmit} style={{ display: 'flex', justifyContent: 'space-between', marginTop: '20px' }}>
+                        <input
+                            type="text"
+                            value={prompt}
+                            onChange={(e) => setPrompt(e.target.value)}
+                            placeholder="e.g. Compare microservices vs monoliths"
+                        />
+                        <button type="submit" disabled={!prompt}>Run Agents</button>
+                    </form>
+
+                    {taskData && (
+                        <div className="card">
+                            <h3 style={{ margin: '0 0 15px 0' }}>
+                                Status: <span className={getBadgeClass(taskData.status)}>{taskData.status}</span>
+                            </h3>
+
+                            {taskData.subtasks && taskData.subtasks.length > 0 && (
+                                <div style={{ marginBottom: '15px' }}>
+                                    <strong>Planner Execution Plan:</strong>
+                                    <ul style={{ margin: '8px 0', paddingLeft: '20px', color: '#444' }}>
+                                        {taskData.subtasks.map((t, idx) => <li key={idx}>{t}</li>)}
+                                    </ul>
+                                </div>
+                            )}
+
+                            {taskData.status === 'WRITING' && (
+                                <p style={{ color: '#0c5460' }}><em>Writer Agent is drafting based on the subtasks...</em></p>
+                            )}
+
+                            {taskData.status === 'REVIEWING' && (
+                                <p style={{ color: '#856404' }}><em>Reviewer Agent is evaluating the draft...</em></p>
+                            )}
+
+                            {taskData.feedback && taskData.status !== "COMPLETED" && (
+                                <div className="warning">
+                                    <strong>Reviewer Feedback (Loop {taskData.attempts}):</strong>
+                                    <p style={{ margin: '5px 0 0 0' }}>{taskData.feedback}</p>
+                                </div>
+                            )}
+
+                            {taskData.status === 'COMPLETED' && (
+                                <div className="success">
+                                    <strong>Final Approved Result:</strong>
+                                    <p style={{ margin: '10px 0 0 0', whiteSpace: 'pre-line' }}>{taskData.result}</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
